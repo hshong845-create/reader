@@ -72,6 +72,8 @@ body.drag .hero{box-shadow:inset 0 0 0 3px #fff}
 .ib svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #bmark.on svg{fill:#d64535;stroke:#d64535}
 #btts.on{background:var(--pink);color:var(--pbg)}
+#btts .i-off{display:none;fill:currentColor;stroke:none}#btts.on .i-on{display:none}#btts.on .i-off{display:block}
+.vnote{font-size:13px;color:var(--pmute);padding:8px 0 2px;line-height:1.5}
 .tt{flex:1;line-height:1.25;overflow:hidden;padding-left:2px}.tt b,.tt small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tt b{font-size:15px}.tt small{font-size:13px;color:var(--pmute)}
 #bar-r{flex:1;accent-color:var(--pink);height:44px}
 #pct{font-size:13px;width:3em;text-align:right;font-variant-numeric:tabular-nums;color:var(--pmute)}
@@ -123,10 +125,11 @@ body.drag .hero{box-shadow:inset 0 0 0 3px #fff}
   <div class="bar" id="top">
     <button class="ib" id="back">‹ 책장</button>
     <div class="tt"><b id="bt"></b><small id="bc"></small></div>
+    <button class="ib" id="btts" aria-label="듣기"><svg class="i-on" viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="14" width="4.5" height="7" rx="1.6"/><rect x="16.5" y="14" width="4.5" height="7" rx="1.6"/></svg><svg class="i-off" viewBox="0 0 24 24"><rect x="6.5" y="5.5" width="4" height="13" rx="1"/><rect x="13.5" y="5.5" width="4" height="13" rx="1"/></svg></button>
     <button class="ib" id="bfind" aria-label="본문 검색"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button>
     <button class="ib" id="bmark" aria-label="이 쪽 책갈피"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg></button>
   </div>
-  <div class="bar" id="bot"><button class="ib" id="btoc">목차</button><input id="bar-r" type="range" min="0" max="1000" value="0" aria-label="읽은 위치"><span id="pct">0%</span><button class="ib" id="btts">듣기</button><button class="ib" id="bset">보기</button></div>
+  <div class="bar" id="bot"><button class="ib" id="btoc">목차</button><input id="bar-r" type="range" min="0" max="1000" value="0" aria-label="읽은 위치"><span id="pct">0%</span><button class="ib" id="bset">보기</button></div>
   <div id="scrim" hidden></div>
   <div class="sheet" id="nav" hidden>
     <div class="tabs"><button class="tab" data-tab="toc">목차</button><button class="tab" data-tab="bm">책갈피</button><button class="tab" data-tab="find">검색</button></div>
@@ -147,6 +150,7 @@ body.drag .hero{box-shadow:inset 0 0 0 3px #fff}
     <div class="row"><span>두 쪽 펼침<small>가로 화면·아이패드처럼 넓을 때</small></span><div class="chips" data-opt="spread"><button class="chip" data-v="1">켜기</button><button class="chip" data-v="0">끄기</button></div></div>
     <div class="row"><span>문단 들여쓰기</span><div class="chips" data-opt="indent"><button class="chip" data-v="1">켜기</button><button class="chip" data-v="0">끄기</button></div></div>
     <div class="row"><span>연속 빈 줄 정리</span><div class="chips" data-opt="tidy"><button class="chip" data-v="1">켜기</button><button class="chip" data-v="0">끄기</button></div></div>
+    <div class="row"><span>목소리</span><div class="chips" id="voices"></div></div>
     <div class="row"><span>듣기 속도</span><div class="step"><button data-k="rate" data-d="-0.1" aria-label="느리게">−</button><output id="o-rate"></output><button data-k="rate" data-d="0.1" aria-label="빠르게">＋</button></div></div>
     <div class="row"><span>읽는 동안 화면 켜 두기</span><div class="chips" data-opt="wake"><button class="chip" data-v="1">켜기</button><button class="chip" data-v="0">끄기</button></div></div>
   </div>
@@ -195,7 +199,7 @@ const SAMPLE={id:'sample',name:'등대의 겨울',sample:true,text:`제1화 겨�
 
 윤서는 이번에는 다르게 대답했다. 아니요, 하고.`};
 
-let S=Object.assign({fs:19,lh:1.8,m:24,font:'serif',theme:'auto',mode:'page',indent:1,tidy:1,spread:1,rate:1,wake:1},ls.get('set',{}));
+let S=Object.assign({fs:19,lh:1.8,m:24,font:'serif',theme:'auto',mode:'page',indent:1,tidy:1,spread:1,rate:1,wake:1,voice:''},ls.get('set',{}));
 let book=null,lines=[],chunks=[],cum=[],total=1,ci=0,page=0,pages=1,W=0;const G=48;
 let cpm=ls.get('cpm',550),lastTurn=0;
 const mem=new Map();
@@ -354,10 +358,16 @@ function find(q){
 
 /* ---- 듣기 ---- */
 let tts=null,koV=null;
-function koVoice(){if(koV)return koV;try{const v=speechSynthesis.getVoices().filter(v=>/^ko/i.test(v.lang));koV=v.find(v=>v.localService)||v[0]||null}catch(e){}return koV}
+const koList=()=>{try{return speechSynthesis.getVoices().filter(v=>/^ko/i.test(v.lang))}catch(e){return[]}};
+function koVoice(){if(koV)return koV;const v=koList();koV=v.find(x=>x.name===S.voice)||v.find(x=>x.localService)||v[0]||null;return koV}
+function fillVoices(){
+  const v=koList(),cur=koVoice(),box=$('#voices');
+  box.innerHTML=v.length?v.slice(0,8).map(x=>`<button class="chip${cur&&x.name===cur.name?' on':''}" data-voice="${esc(x.name)}">${esc(x.name.replace(/\s*\(.*\)$/,''))}</button>`).join(''):'<span class="vnote">기기 기본 목소리</span>';
+}
+function preview(){if(tts||!('speechSynthesis' in window))return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance('이 목소리로 읽어 드릴게요.');u.lang='ko-KR';u.rate=S.rate;const v=koVoice();if(v)u.voice=v;speechSynthesis.speak(u)}catch(e){}}
 function ttsStart(){
   if(!('speechSynthesis' in window)){toast('이 기기에서는 듣기를 쓸 수 없어요');return}
-  tts={};ttsQueue(firstLine());$('#btts').classList.add('on');$('#btts').textContent='멈춤';wake();ttsNext();
+  tts={};ttsQueue(firstLine());$('#btts').classList.add('on');$('#btts').setAttribute('aria-label','듣기 멈춤');wake();ttsNext();
 }
 function ttsQueue(from){tts.q=[...els()].filter(e=>+e.dataset.l>=from);tts.i=0}
 function ttsNext(){
@@ -378,7 +388,7 @@ function ttsNext(){
 function ttsStop(){
   if(!tts)return;tts=null;try{speechSynthesis.cancel()}catch(e){}
   flow.querySelectorAll('.spk').forEach(x=>x.classList.remove('spk'));
-  $('#btts').classList.remove('on');$('#btts').textContent='듣기';if(book)progress();
+  $('#btts').classList.remove('on');$('#btts').setAttribute('aria-label','듣기');if(book)progress();
 }
 
 /* ---- 화면 켜 두기 ---- */
@@ -454,7 +464,7 @@ function tab(name){
   if(name==='bm'){const list=bms();$('#bml').innerHTML=list.length?list.map((b,i)=>`<li><button data-line="${b.l}"><small>${esc(b.t||book.name)} · ${Math.round(b.pct*100)}%</small>${esc(b.snip)}${b.snip.length>=70?'…':''}</button><button class="x" data-rm="${i}" aria-label="책갈피 빼기">×</button></li>`).join(''):'<li class="empty">아직 책갈피가 없어요. 읽다가 위쪽 책갈피 버튼을 누르면 끼워져요.</li>'}
   if(name==='find'){if(!$('#fres').innerHTML)find('');setTimeout(()=>$('#q').focus(),50)}
 }
-function openSheet(id,t){$('#scrim').hidden=false;$('#'+id).hidden=false;if(id==='nav')tab(t||'toc')}
+function openSheet(id,t){$('#scrim').hidden=false;$('#'+id).hidden=false;if(id==='nav')tab(t||'toc');if(id==='set')fillVoices()}
 let tt;function toast(t){const e=$('#toast');e.textContent=t;e.hidden=false;clearTimeout(tt);tt=setTimeout(()=>e.hidden=true,2200)}
 
 /* ---- 이벤트 ---- */
@@ -482,6 +492,7 @@ $('#nav').addEventListener('click',e=>{
 let ft;$('#q').addEventListener('input',e=>{clearTimeout(ft);ft=setTimeout(()=>find(e.target.value),250)});
 $('#ff').addEventListener('submit',e=>{e.preventDefault();find($('#q').value);$('#q').blur()});
 $('#set').addEventListener('click',e=>{
+  const vb=e.target.closest('[data-voice]');if(vb){S.voice=vb.dataset.voice;koV=null;ls.set('set',S);fillVoices();preview();return}
   const s=e.target.closest('[data-k]');
   if(s){const k=s.dataset.k,[lo,hi]=LIM[k];setS(k,Math.round(Math.min(hi,Math.max(lo,S[k]+ +s.dataset.d))*10)/10);return}
   const v=e.target.closest('[data-v]');if(!v)return;const k=v.parentNode.dataset.opt;
@@ -520,7 +531,7 @@ addEventListener('keydown',e=>{
 });
 const ro=new ResizeObserver(()=>relayout());ro.observe(pg);
 if(document.fonts){document.fonts.ready.then(relayout);document.fonts.addEventListener&&document.fonts.addEventListener('loadingdone',relayout)}
-try{speechSynthesis.onvoiceschanged=()=>{koV=null}}catch(e){}
+try{speechSynthesis.onvoiceschanged=()=>{koV=null;if(!$('#set').hidden)fillVoices()}}catch(e){}
 addEventListener('pagehide',()=>{if(book)progress()});
 
 /* ---- 앱 설치 ---- */
