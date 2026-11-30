@@ -1,6 +1,6 @@
 // 앱 화면과 글꼴을 폰에 보관해서, 인터넷이 없어도 열리게 합니다.
-const V = 'reader-v2';
-const SHELL = ['./', './index.html', './manifest.webmanifest', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
+const V = 'reader-v5';
+const SHELL = ['./', './index.html', './ai-voice.js', './manifest.webmanifest', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -15,6 +15,8 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
+  // AI 목소리 모델은 ai-voice.js가 직접 보관하므로 여기서는 건드리지 않음
+  if (/(^|\.)(huggingface\.co|hf\.co)$/.test(new URL(req.url).hostname)) return;
   // 앱 화면: 인터넷이 되면 새 버전, 안 되면 보관본
   if (req.mode === 'navigate') {
     e.respondWith(fetch(req)

@@ -72,6 +72,7 @@ body.drag .hero{box-shadow:inset 0 0 0 3px #fff}
 .ib svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #bmark.on svg{fill:#d64535;stroke:#d64535}
 #btts.on{background:var(--pink);color:var(--pbg)}
+.chip:disabled{opacity:.6}
 #btts .i-off{display:none;fill:currentColor;stroke:none}#btts.on .i-on{display:none}#btts.on .i-off{display:block}
 .vnote{font-size:13px;color:var(--pmute);padding:8px 0 2px;line-height:1.5}
 .tt{flex:1;line-height:1.25;overflow:hidden;padding-left:2px}.tt b,.tt small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tt b{font-size:15px}.tt small{font-size:13px;color:var(--pmute)}
@@ -150,13 +151,19 @@ body.drag .hero{box-shadow:inset 0 0 0 3px #fff}
     <div class="row"><span>두 쪽 펼침<small>가로 화면·아이패드처럼 넓을 때</small></span><div class="chips" data-opt="spread"><button class="chip" data-v="1">켜기</button><button class="chip" data-v="0">끄기</button></div></div>
     <div class="row"><span>문단 들여쓰기</span><div class="chips" data-opt="indent"><button class="chip" data-v="1">켜기</button><button class="chip" data-v="0">끄기</button></div></div>
     <div class="row"><span>연속 빈 줄 정리</span><div class="chips" data-opt="tidy"><button class="chip" data-v="1">켜기</button><button class="chip" data-v="0">끄기</button></div></div>
-    <div class="row"><span>목소리</span><div class="chips" id="voices"></div></div>
+    <h3 style="margin-top:22px">듣기</h3>
+    <div class="row"><span>목소리 종류</span><div class="chips" data-opt="engine"><button class="chip" data-v="sys">아이폰 기본</button><button class="chip" data-v="ai">AI 목소리</button></div></div>
+    <div class="row" data-eng="sys"><span>목소리</span><div class="chips" id="voices"></div></div>
+    <div class="row" data-eng="ai"><span>AI 모델<small id="aist">확인 중…</small></span><button class="chip" id="aibtn" hidden></button></div>
+    <div class="row" data-eng="ai"><span>AI 목소리</span><div class="chips" id="aiv"></div></div>
+    <div class="row" data-eng="ai"><span>AI 품질<small>좋게는 더 자연스럽지만 준비가 느려요</small></span><div class="chips" data-opt="steps"><button class="chip" data-v="5">빠르게</button><button class="chip" data-v="10">좋게</button></div></div>
     <div class="row"><span>듣기 속도</span><div class="step"><button data-k="rate" data-d="-0.1" aria-label="느리게">−</button><output id="o-rate"></output><button data-k="rate" data-d="0.1" aria-label="빠르게">＋</button></div></div>
     <div class="row"><span>읽는 동안 화면 켜 두기</span><div class="chips" data-opt="wake"><button class="chip" data-v="1">켜기</button><button class="chip" data-v="0">끄기</button></div></div>
   </div>
 </div>
 <div id="toast" hidden></div>
 
+<script src="ai-voice.js"></script>
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -199,7 +206,7 @@ const SAMPLE={id:'sample',name:'등대의 겨울',sample:true,text:`제1화 겨�
 
 윤서는 이번에는 다르게 대답했다. 아니요, 하고.`};
 
-let S=Object.assign({fs:19,lh:1.8,m:24,font:'serif',theme:'auto',mode:'page',indent:1,tidy:1,spread:1,rate:1,wake:1,voice:''},ls.get('set',{}));
+let S=Object.assign({fs:19,lh:1.8,m:24,font:'serif',theme:'auto',mode:'page',indent:1,tidy:1,spread:1,rate:1,wake:1,voice:'',engine:'sys',aiv:'F1',steps:5},ls.get('set',{}));
 let book=null,lines=[],chunks=[],cum=[],total=1,ci=0,page=0,pages=1,W=0;const G=48;
 let cpm=ls.get('cpm',550),lastTurn=0;
 const mem=new Map();
@@ -365,9 +372,17 @@ function fillVoices(){
   box.innerHTML=v.length?v.slice(0,8).map(x=>`<button class="chip${cur&&x.name===cur.name?' on':''}" data-voice="${esc(x.name)}">${esc(x.name.replace(/\s*\(.*\)$/,''))}</button>`).join(''):'<span class="vnote">기기 기본 목소리</span>';
 }
 function preview(){if(tts||!('speechSynthesis' in window))return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance('이 목소리로 읽어 드릴게요.');u.lang='ko-KR';u.rate=S.rate;const v=koVoice();if(v)u.voice=v;speechSynthesis.speak(u)}catch(e){}}
-function ttsStart(){
-  if(!('speechSynthesis' in window)){toast('이 기기에서는 듣기를 쓸 수 없어요');return}
-  tts={};ttsQueue(firstLine());$('#btts').classList.add('on');$('#btts').setAttribute('aria-label','듣기 멈춤');wake();ttsNext();
+async function ttsStart(){
+  const ai=S.engine==='ai';
+  if(ai){if(!audioOn())return toast('이 기기에서는 AI 목소리를 쓸 수 없어요')}
+  else if(!('speechSynthesis' in window)){toast('이 기기에서는 듣기를 쓸 수 없어요');return}
+  const tok=tts={ai};ttsQueue(firstLine());$('#btts').classList.add('on');$('#btts').setAttribute('aria-label','듣기 멈춤');wake();progress();
+  if(ai){
+    if(!window.AIVoice||!(await AIVoice.isDownloaded())){ttsStop();toast('AI 목소리 모델을 먼저 받아 주세요');openSheet('set');return}
+    if(!AIVoice.loaded){toast('AI 목소리 준비 중… (처음엔 조금 걸려요)');try{await AIVoice.load()}catch(err){if(tts===tok){ttsStop();toast('AI 목소리를 불러오지 못했어요')}return}}
+    if(tts!==tok)return;
+  }
+  ttsNext();
 }
 function ttsQueue(from){tts.q=[...els()].filter(e=>+e.dataset.l>=from);tts.i=0}
 function ttsNext(){
@@ -377,6 +392,13 @@ function ttsNext(){
   if(S.mode==='page'){const p=pageOf(e);if(p!==page){const d=p>page?1:-1;page=p;show(d)}}
   else if(e.offsetTop<flow.scrollTop||e.offsetTop+e.offsetHeight>flow.scrollTop+flow.clientHeight)flow.scrollTo({top:e.offsetTop-40,behavior:RM.matches?'auto':'smooth'});
   progress();
+  if(tts.ai){
+    const tok=tts,text=e.textContent;tts.cur=e;
+    if(!/[\p{L}\p{N}]/u.test(text)){tts.i++;return ttsNext()}
+    const nx=tts.q[tts.i+1];
+    aiPlay(text,nx&&nx.textContent).then(()=>{if(tts===tok&&tts.cur===e){tts.i++;ttsNext()}}).catch(()=>{if(tts===tok){ttsStop();toast('AI 목소리를 재생하지 못했어요')}});
+    return;
+  }
   const u=new SpeechSynthesisUtterance(e.textContent);u.lang='ko-KR';u.rate=S.rate;const v=koVoice();if(v)u.voice=v;
   const t0=Date.now();
   const fail=()=>{tts.err=(tts.err||0)+1;if(tts.err>=2){ttsStop();toast('이 기기에서 음성을 재생하지 못했어요');return true}return false};
@@ -385,8 +407,57 @@ function ttsNext(){
   u.onerror=ev=>{if(!tts||tts.u!==u||ev.error==='interrupted'||ev.error==='canceled')return;if(!fail())go()};
   tts.u=u;speechSynthesis.speak(u);
 }
+/* AI 목소리 (ai-voice.js) */
+let actx=null,aiChain=Promise.resolve();const aiCache=new Map();
+function audioOn(){
+  try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+  try{if(!actx){const C=window.AudioContext||window.webkitAudioContext;if(!C)return false;actx=new C()}if(actx.state!=='running')actx.resume();return true}catch(e){return false}
+}
+const aiSpeed=()=>Math.min(1.6,Math.max(0.7,1.05*S.rate));
+function aiSynth(text){
+  const key=S.aiv+'|'+S.steps+'|'+aiSpeed()+'|'+text;
+  if(aiCache.has(key))return aiCache.get(key);
+  const p=aiChain.then(()=>AIVoice.synth(text,S.aiv,S.steps,aiSpeed()));
+  aiChain=p.catch(()=>{});aiCache.set(key,p);
+  if(aiCache.size>4)aiCache.delete(aiCache.keys().next().value);
+  return p;
+}
+async function aiPlay(text,next){
+  const tok=tts,p=aiSynth(text);
+  if(next&&/[\p{L}\p{N}]/u.test(next))aiSynth(next);
+  const {pcm,sr}=await p;if(tts!==tok)return;
+  const buf=actx.createBuffer(1,pcm.length,sr);buf.copyToChannel(pcm,0);
+  const src=actx.createBufferSource();src.buffer=buf;src.connect(actx.destination);
+  return new Promise(ok=>{tok.src=src;tok.done=ok;src.onended=()=>ok();src.start()});
+}
+let aiBusy=false;
+async function aiStatus(){
+  const st=$('#aist'),btn=$('#aibtn');
+  $('#aiv').innerHTML=(window.AIVoice?AIVoice.VOICES:[]).map(v=>`<button class="chip${v===S.aiv?' on':''}" data-aiv="${v}">${v[0]==='F'?'여성':'남성'} ${v[1]}</button>`).join('');
+  if(aiBusy)return;
+  if(!window.AIVoice||!('caches' in window)){st.textContent='이 기기에서는 쓸 수 없어요';btn.hidden=true;return}
+  const ok=await AIVoice.isDownloaded();btn.hidden=false;btn.disabled=false;
+  st.textContent=ok?'받아 둠 · 인터넷 없이 동작해요':`받지 않음 · 처음 한 번 약 ${Math.round(AIVoice.TOTAL_MB)}MB (와이파이 권장)`;
+  btn.textContent=ok?'지우기':'받기';btn.dataset.act=ok?'rm':'dl';
+}
+async function aiBtn(){
+  const btn=$('#aibtn'),st=$('#aist');if(aiBusy)return;
+  if(btn.dataset.act==='rm'){
+    if(!btn.classList.contains('arm')){btn.classList.add('arm');btn.textContent='정말 지우기';setTimeout(()=>{btn.classList.remove('arm');aiStatus()},3000);return}
+    ttsStop();await AIVoice.remove();btn.classList.remove('arm');toast('AI 목소리 모델을 지웠어요');return aiStatus();
+  }
+  aiBusy=true;btn.disabled=true;btn.textContent='받는 중';
+  try{await AIVoice.download(f=>{st.textContent=`받는 중 ${Math.floor(f*100)}% · 화면을 켜 두세요`});aiBusy=false;toast('AI 목소리를 받았어요');aiStatus()}
+  catch(e){aiBusy=false;st.textContent='받다가 멈췄어요. 다시 누르면 이어서 받아요';btn.disabled=false;btn.textContent='다시 받기';btn.dataset.act='dl'}
+}
+async function aiPreview(){
+  if(tts||!window.AIVoice||!AIVoice.loaded||!audioOn())return;
+  try{const {pcm,sr}=await AIVoice.synth('이 목소리로 읽어 드릴게요.',S.aiv,S.steps,aiSpeed());const b=actx.createBuffer(1,pcm.length,sr);b.copyToChannel(pcm,0);const s=actx.createBufferSource();s.buffer=b;s.connect(actx.destination);s.start()}catch(e){}
+}
 function ttsStop(){
-  if(!tts)return;tts=null;try{speechSynthesis.cancel()}catch(e){}
+  if(!tts)return;const was=tts;tts=null;try{speechSynthesis.cancel()}catch(e){}
+  if(was.src)try{was.src.onended=null;was.src.stop()}catch(e){}
+  aiCache.clear();if(was.done)was.done();
   flow.querySelectorAll('.spk').forEach(x=>x.classList.remove('spk'));
   $('#btts').classList.remove('on');$('#btts').setAttribute('aria-label','듣기');if(book)progress();
 }
@@ -447,13 +518,14 @@ function apply(){
   rd.style.setProperty('--fs',S.fs+'px');rd.style.setProperty('--lh',S.lh.toFixed(1));rd.style.setProperty('--m',S.m+'px');rd.style.setProperty('--ff',FONTS[S.font]||FONTS.serif);
   $('#o-fs').textContent=S.fs;$('#o-lh').textContent=S.lh.toFixed(1);$('#o-m').textContent=S.m;$('#o-rate').textContent=S.rate.toFixed(1)+'×';
   document.querySelectorAll('[data-opt]').forEach(g=>g.querySelectorAll('[data-v]').forEach(b=>b.classList.toggle('on',String(S[g.dataset.opt])===b.dataset.v)));
+  document.querySelectorAll('[data-eng]').forEach(r=>r.hidden=r.dataset.eng!==S.engine);
   ls.set('set',S);
   const tc=document.querySelector('meta[name=theme-color]');if(tc)tc.content=getComputedStyle(rd).getPropertyValue('--pbg').trim()||'#ffffff';
 }
 const LIM={fs:[13,32],lh:[1.3,2.4],m:[8,64],rate:[0.5,2]};
 function setS(k,v){
   S[k]=v;
-  if(k==='rate'||k==='wake'){apply();if(k==='wake')S.wake?wake():unwake();return}
+  if(['rate','wake','engine','steps'].includes(k)){if(k==='engine')ttsStop();apply();if(k==='wake')S.wake?wake():unwake();if(k==='engine'&&v==='ai')aiStatus();return}
   const l=book?firstLine():0;apply();if(book)render(ci,{l});
 }
 function closeSheets(){$('#scrim').hidden=$('#nav').hidden=$('#set').hidden=true}
@@ -464,7 +536,7 @@ function tab(name){
   if(name==='bm'){const list=bms();$('#bml').innerHTML=list.length?list.map((b,i)=>`<li><button data-line="${b.l}"><small>${esc(b.t||book.name)} · ${Math.round(b.pct*100)}%</small>${esc(b.snip)}${b.snip.length>=70?'…':''}</button><button class="x" data-rm="${i}" aria-label="책갈피 빼기">×</button></li>`).join(''):'<li class="empty">아직 책갈피가 없어요. 읽다가 위쪽 책갈피 버튼을 누르면 끼워져요.</li>'}
   if(name==='find'){if(!$('#fres').innerHTML)find('');setTimeout(()=>$('#q').focus(),50)}
 }
-function openSheet(id,t){$('#scrim').hidden=false;$('#'+id).hidden=false;if(id==='nav')tab(t||'toc');if(id==='set')fillVoices()}
+function openSheet(id,t){$('#scrim').hidden=false;$('#'+id).hidden=false;if(id==='nav')tab(t||'toc');if(id==='set'){fillVoices();aiStatus()}}
 let tt;function toast(t){const e=$('#toast');e.textContent=t;e.hidden=false;clearTimeout(tt);tt=setTimeout(()=>e.hidden=true,2200)}
 
 /* ---- 이벤트 ---- */
@@ -492,11 +564,13 @@ $('#nav').addEventListener('click',e=>{
 let ft;$('#q').addEventListener('input',e=>{clearTimeout(ft);ft=setTimeout(()=>find(e.target.value),250)});
 $('#ff').addEventListener('submit',e=>{e.preventDefault();find($('#q').value);$('#q').blur()});
 $('#set').addEventListener('click',e=>{
+  if(e.target.closest('#aibtn'))return aiBtn();
+  const ab=e.target.closest('[data-aiv]');if(ab){S.aiv=ab.dataset.aiv;ls.set('set',S);aiStatus();aiPreview();return}
   const vb=e.target.closest('[data-voice]');if(vb){S.voice=vb.dataset.voice;koV=null;ls.set('set',S);fillVoices();preview();return}
   const s=e.target.closest('[data-k]');
   if(s){const k=s.dataset.k,[lo,hi]=LIM[k];setS(k,Math.round(Math.min(hi,Math.max(lo,S[k]+ +s.dataset.d))*10)/10);return}
   const v=e.target.closest('[data-v]');if(!v)return;const k=v.parentNode.dataset.opt;
-  setS(k,['indent','tidy','spread','wake'].includes(k)?+v.dataset.v:v.dataset.v);
+  setS(k,['indent','tidy','spread','wake','steps'].includes(k)?+v.dataset.v:v.dataset.v);
 });
 $('#bar-r').addEventListener('change',e=>{
   const t=(+e.target.value/1000)*total;let i=0;while(i<chunks.length-1&&cum[i+1]<=t)i++;
