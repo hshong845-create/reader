@@ -56,6 +56,7 @@ body.drag .hero{box-shadow:inset 0 0 0 3px #fff}
 #flow .bl{height:.75em}
 #flow .cpad{break-before:column;-webkit-column-break-before:always;height:1px}
 #flow h2{font-size:1.22em;font-weight:600;line-height:1.4;text-align:center;margin:1.4em 0 1.6em;text-indent:0;break-after:avoid;text-wrap:balance;word-break:keep-all}
+#flow .spk{background:color-mix(in srgb,var(--pink) 11%,transparent);border-radius:3px;box-shadow:0 0 0 3px color-mix(in srgb,var(--pink) 11%,transparent)}
 #flow mark{background:#ffd54a;color:#1b1b1b;border-radius:2px}
 #flow .nx{display:flex;justify-content:center;flex-wrap:wrap;gap:10px;padding:28px 0}
 #flow .nx button{min-height:48px;padding:0 22px;border:1px solid var(--pline);border-radius:999px;font:500 15px 'Noto Sans KR',sans-serif;color:var(--pink);text-indent:0}
@@ -70,6 +71,7 @@ body.drag .hero{box-shadow:inset 0 0 0 3px #fff}
 .ib:hover{background:var(--pline)}
 .ib svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #bmark.on svg{fill:#d64535;stroke:#d64535}
+#btts.on{background:var(--pink);color:var(--pbg)}
 .tt{flex:1;line-height:1.25;overflow:hidden;padding-left:2px}.tt b,.tt small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.tt b{font-size:15px}.tt small{font-size:13px;color:var(--pmute)}
 #bar-r{flex:1;accent-color:var(--pink);height:44px}
 #pct{font-size:13px;width:3em;text-align:right;font-variant-numeric:tabular-nums;color:var(--pmute)}
@@ -124,7 +126,7 @@ body.drag .hero{box-shadow:inset 0 0 0 3px #fff}
     <button class="ib" id="bfind" aria-label="본문 검색"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg></button>
     <button class="ib" id="bmark" aria-label="이 쪽 책갈피"><svg viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4.5L6 21z"/></svg></button>
   </div>
-  <div class="bar" id="bot"><button class="ib" id="btoc">목차</button><input id="bar-r" type="range" min="0" max="1000" value="0" aria-label="읽은 위치"><span id="pct">0%</span><button class="ib" id="bset">보기</button></div>
+  <div class="bar" id="bot"><button class="ib" id="btoc">목차</button><input id="bar-r" type="range" min="0" max="1000" value="0" aria-label="읽은 위치"><span id="pct">0%</span><button class="ib" id="btts">듣기</button><button class="ib" id="bset">보기</button></div>
   <div id="scrim" hidden></div>
   <div class="sheet" id="nav" hidden>
     <div class="tabs"><button class="tab" data-tab="toc">목차</button><button class="tab" data-tab="bm">책갈피</button><button class="tab" data-tab="find">검색</button></div>
@@ -145,6 +147,7 @@ body.drag .hero{box-shadow:inset 0 0 0 3px #fff}
     <div class="row"><span>두 쪽 펼침<small>가로 화면·아이패드처럼 넓을 때</small></span><div class="chips" data-opt="spread"><button class="chip" data-v="1">켜기</button><button class="chip" data-v="0">끄기</button></div></div>
     <div class="row"><span>문단 들여쓰기</span><div class="chips" data-opt="indent"><button class="chip" data-v="1">켜기</button><button class="chip" data-v="0">끄기</button></div></div>
     <div class="row"><span>연속 빈 줄 정리</span><div class="chips" data-opt="tidy"><button class="chip" data-v="1">켜기</button><button class="chip" data-v="0">끄기</button></div></div>
+    <div class="row"><span>듣기 속도</span><div class="step"><button data-k="rate" data-d="-0.1" aria-label="느리게">−</button><output id="o-rate"></output><button data-k="rate" data-d="0.1" aria-label="빠르게">＋</button></div></div>
     <div class="row"><span>읽는 동안 화면 켜 두기</span><div class="chips" data-opt="wake"><button class="chip" data-v="1">켜기</button><button class="chip" data-v="0">끄기</button></div></div>
   </div>
 </div>
@@ -192,7 +195,7 @@ const SAMPLE={id:'sample',name:'등대의 겨울',sample:true,text:`제1화 겨�
 
 윤서는 이번에는 다르게 대답했다. 아니요, 하고.`};
 
-let S=Object.assign({fs:19,lh:1.8,m:24,font:'serif',theme:'auto',mode:'page',indent:1,tidy:1,spread:1,wake:1},ls.get('set',{}));
+let S=Object.assign({fs:19,lh:1.8,m:24,font:'serif',theme:'auto',mode:'page',indent:1,tidy:1,spread:1,rate:1,wake:1},ls.get('set',{}));
 let book=null,lines=[],chunks=[],cum=[],total=1,ci=0,page=0,pages=1,W=0;const G=48;
 let cpm=ls.get('cpm',550),lastTurn=0;
 const mem=new Map();
@@ -239,7 +242,8 @@ function parse(text){
 function chunkOf(l){let lo=0,hi=chunks.length-1;while(lo<hi){const m=(lo+hi+1)>>1;if(chunks[m].s<=l)lo=m;else hi=m-1}return lo}
 
 /* ---- 그리기 ---- */
-function render(i,r){
+function render(i,r,keepTTS){
+  if(!keepTTS)ttsStop();
   ci=Math.max(0,Math.min(chunks.length-1,i));const c=chunks[ci];
   const out=[];let blank=true;
   for(let k=c.s;k<c.e;k++){
@@ -303,7 +307,7 @@ function show(dir){
 }
 function learnSpeed(){
   const now=Date.now();
-  if(lastTurn){const dt=(now-lastTurn)/60000;if(dt>0.05&&dt<3){const s=(chunks[ci].len/pages)/dt;cpm=Math.min(3000,Math.max(150,cpm*0.85+s*0.15));ls.set('cpm',Math.round(cpm))}}
+  if(lastTurn&&!tts){const dt=(now-lastTurn)/60000;if(dt>0.05&&dt<3){const s=(chunks[ci].len/pages)/dt;cpm=Math.min(3000,Math.max(150,cpm*0.85+s*0.15));ls.set('cpm',Math.round(cpm))}}
   lastTurn=now;
 }
 function pct(){return Math.min(1,(cum[ci]+ratio()*chunks[ci].len)/total)}
@@ -313,15 +317,15 @@ function progress(){
   const mins=Math.ceil(c.len*(1-done)/cpm);
   const left=mins<1?(ci<chunks.length-1?'곧 다음 장':'곧 끝'):`${c.h?'이 장':'이 구간'} ${mins}분 남음`;
   const where=S.mode==='page'?`${page+1} / ${pages}`:`${Math.round(p*100)}%`;
-  $('#folio').textContent=where+' · '+left;
+  $('#folio').textContent=(tts?'듣는 중 · ':'')+where+' · '+left;
   ls.set('p:'+book.id,{c:ci,r:ratio(),pct:p});
   markUI();
 }
-function next(){if(page<pages-1){page++;show(1)}else if(ci<chunks.length-1)render(ci+1,0);else toast('마지막 쪽이에요')}
+function next(){if(page<pages-1){page++;show(1)}else if(ci<chunks.length-1)render(ci+1,0,!!tts);else if(!tts)toast('마지막 쪽이에요')}
 function prev(){if(page>0){page--;show(-1)}else if(ci>0)render(ci-1,'end');else toast('첫 쪽이에요')}
-const userNext=next,userPrev=prev;
-function relayout(){if(!book||rd.hidden)return;const l=firstLine();layout();
-  if(S.mode==='page'){const e=lineEl(l);page=e?pageOf(e):0}show(0)}
+const userNext=()=>{ttsStop();next()},userPrev=()=>{ttsStop();prev()};
+function relayout(){if(!book||rd.hidden)return;const l=firstLine(),sp=flow.querySelector('.spk');layout();
+  if(S.mode==='page'){const e=sp||lineEl(l);page=e?pageOf(e):0}show(0)}
 
 /* ---- 책갈피 ---- */
 function markIdx(){
@@ -335,7 +339,7 @@ function toggleMark(){
   else{const e=firstEl();const l=e?+e.dataset.l:chunks[ci].s;list.push({c:ci,l,pct:pct(),t:chunks[ci].t,snip:(e?e.textContent:'').slice(0,70),at:Date.now()});list.sort((a,b)=>a.l-b.l);toast('책갈피를 끼웠어요')}
   ls.set('bm:'+book.id,list);markUI();
 }
-function goLine(l,q){render(chunkOf(l),{l,q})}
+function goLine(l,q){ttsStop();render(chunkOf(l),{l,q})}
 
 /* ---- 검색 ---- */
 const hl=(t,q)=>{const lo=t.toLowerCase(),ql=q.toLowerCase();let out='',i=0,j;while((j=lo.indexOf(ql,i))>=0){out+=esc(t.slice(i,j))+'<mark>'+esc(t.slice(j,j+q.length))+'</mark>';i=j+q.length}return out+esc(t.slice(i))};
@@ -346,6 +350,35 @@ function find(q){
   for(let k=0;k<lines.length;k++){const t=lines[k],j=t.toLowerCase().indexOf(ql);if(j<0)continue;n++;if(hits.length<300){const a=Math.max(0,j-26),s=(a?'…':'')+t.slice(a,j+q.length+40).trim();hits.push({k,s})}}
   if(!n){box.innerHTML=`<div class="empty">‘${esc(q)}’ 을(를) 찾지 못했어요.</div>`;return}
   box.innerHTML=`<div class="cnt">${n}곳${n>300?' · 앞의 300곳만 보여요':''}</div><ol class="list">`+hits.map(h=>`<li><button data-line="${h.k}" data-q="${esc(q)}"><small>${esc(chunks[chunkOf(h.k)].t||book.name)}</small>${hl(h.s,q)}</button></li>`).join('')+'</ol>';
+}
+
+/* ---- 듣기 ---- */
+let tts=null,koV=null;
+function koVoice(){if(koV)return koV;try{const v=speechSynthesis.getVoices().filter(v=>/^ko/i.test(v.lang));koV=v.find(v=>v.localService)||v[0]||null}catch(e){}return koV}
+function ttsStart(){
+  if(!('speechSynthesis' in window)){toast('이 기기에서는 듣기를 쓸 수 없어요');return}
+  tts={};ttsQueue(firstLine());$('#btts').classList.add('on');$('#btts').textContent='멈춤';wake();ttsNext();
+}
+function ttsQueue(from){tts.q=[...els()].filter(e=>+e.dataset.l>=from);tts.i=0}
+function ttsNext(){
+  if(!tts)return;let e=tts.q[tts.i];
+  if(!e){if(ci<chunks.length-1){render(ci+1,0,true);ttsQueue(-1);e=tts.q[0]}if(!e){ttsStop();toast('끝까지 읽었어요');return}}
+  flow.querySelectorAll('.spk').forEach(x=>x.classList.remove('spk'));e.classList.add('spk');
+  if(S.mode==='page'){const p=pageOf(e);if(p!==page){const d=p>page?1:-1;page=p;show(d)}}
+  else if(e.offsetTop<flow.scrollTop||e.offsetTop+e.offsetHeight>flow.scrollTop+flow.clientHeight)flow.scrollTo({top:e.offsetTop-40,behavior:RM.matches?'auto':'smooth'});
+  progress();
+  const u=new SpeechSynthesisUtterance(e.textContent);u.lang='ko-KR';u.rate=S.rate;const v=koVoice();if(v)u.voice=v;
+  const t0=Date.now();
+  const fail=()=>{tts.err=(tts.err||0)+1;if(tts.err>=2){ttsStop();toast('이 기기에서 음성을 재생하지 못했어요');return true}return false};
+  const go=()=>{if(tts&&tts.u===u){tts.i++;ttsNext()}};
+  u.onend=()=>{if(!tts||tts.u!==u)return;if(Date.now()-t0<60&&e.textContent.length>8){if(fail())return}else tts.err=0;go()};
+  u.onerror=ev=>{if(!tts||tts.u!==u||ev.error==='interrupted'||ev.error==='canceled')return;if(!fail())go()};
+  tts.u=u;speechSynthesis.speak(u);
+}
+function ttsStop(){
+  if(!tts)return;tts=null;try{speechSynthesis.cancel()}catch(e){}
+  flow.querySelectorAll('.spk').forEach(x=>x.classList.remove('spk'));
+  $('#btts').classList.remove('on');$('#btts').textContent='듣기';if(book)progress();
 }
 
 /* ---- 화면 켜 두기 ---- */
@@ -396,21 +429,21 @@ function shelf(){
     <div class="pr"><i style="width:${pc}%"></i></div><div class="bm"><span>${pc?pc+'% 읽음':'안 읽음'}${mk?' · 책갈피 '+mk:''}</span>${b.sample?'':`<button class="del" data-del="${esc(b.id)}">삭제</button>`}</div></div>`;
   }).join('');
 }
-function toLib(){unwake();if(book)progress();rd.hidden=true;$('#lib').hidden=false;book=null;ls.del('last');shelf();scrollTo(0,0)}
+function toLib(){ttsStop();unwake();if(book)progress();rd.hidden=true;$('#lib').hidden=false;book=null;ls.del('last');shelf();scrollTo(0,0)}
 
 /* ---- 설정 ---- */
 function apply(){
   rd.dataset.t=S.theme==='auto'?'':S.theme;rd.dataset.mode=S.mode;rd.classList.toggle('ind',!!S.indent);
   rd.style.setProperty('--fs',S.fs+'px');rd.style.setProperty('--lh',S.lh.toFixed(1));rd.style.setProperty('--m',S.m+'px');rd.style.setProperty('--ff',FONTS[S.font]||FONTS.serif);
-  $('#o-fs').textContent=S.fs;$('#o-lh').textContent=S.lh.toFixed(1);$('#o-m').textContent=S.m;
+  $('#o-fs').textContent=S.fs;$('#o-lh').textContent=S.lh.toFixed(1);$('#o-m').textContent=S.m;$('#o-rate').textContent=S.rate.toFixed(1)+'×';
   document.querySelectorAll('[data-opt]').forEach(g=>g.querySelectorAll('[data-v]').forEach(b=>b.classList.toggle('on',String(S[g.dataset.opt])===b.dataset.v)));
   ls.set('set',S);
   const tc=document.querySelector('meta[name=theme-color]');if(tc)tc.content=getComputedStyle(rd).getPropertyValue('--pbg').trim()||'#ffffff';
 }
-const LIM={fs:[13,32],lh:[1.3,2.4],m:[8,64]};
+const LIM={fs:[13,32],lh:[1.3,2.4],m:[8,64],rate:[0.5,2]};
 function setS(k,v){
   S[k]=v;
-  if(k==='wake'){apply();S.wake?wake():unwake();return}
+  if(k==='rate'||k==='wake'){apply();if(k==='wake')S.wake?wake():unwake();return}
   const l=book?firstLine():0;apply();if(book)render(ci,{l});
 }
 function closeSheets(){$('#scrim').hidden=$('#nav').hidden=$('#set').hidden=true}
@@ -438,6 +471,7 @@ $('#shelf').addEventListener('click',e=>{
 $('#back').onclick=toLib;
 $('#btoc').onclick=()=>openSheet('nav','toc');$('#bset').onclick=()=>openSheet('set');
 $('#bfind').onclick=()=>openSheet('nav','find');$('#bmark').onclick=toggleMark;
+$('#btts').onclick=()=>tts?ttsStop():ttsStart();
 $('#scrim').onclick=closeSheets;
 $('#nav').addEventListener('click',e=>{
   const t=e.target.closest('[data-tab]');if(t)return tab(t.dataset.tab);
@@ -486,6 +520,7 @@ addEventListener('keydown',e=>{
 });
 const ro=new ResizeObserver(()=>relayout());ro.observe(pg);
 if(document.fonts){document.fonts.ready.then(relayout);document.fonts.addEventListener&&document.fonts.addEventListener('loadingdone',relayout)}
+try{speechSynthesis.onvoiceschanged=()=>{koV=null}}catch(e){}
 addEventListener('pagehide',()=>{if(book)progress()});
 
 /* ---- 앱 설치 ---- */
