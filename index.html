@@ -67,6 +67,12 @@ body.drag .hero{box-shadow:inset 0 0 0 3px #fff}
 #top{top:0;height:calc(56px + var(--st));padding-top:var(--st);border-bottom:1px solid var(--pline)}
 #bot{bottom:0;height:calc(62px + var(--sb));padding-bottom:var(--sb);border-top:1px solid var(--pline)}
 #rd:not(.bars) #top{transform:translateY(-101%)}#rd:not(.bars) #bot{transform:translateY(101%)}
+/* 데스크톱: 위아래 막대 고정, 본문은 그 사이 */
+#rd.desk #top,#rd.desk #bot{transform:none}
+#rd.desk #run{display:none}
+#rd.desk #pg{top:calc(56px + 32px);bottom:calc(62px + 44px)}
+#rd.desk #folio{bottom:calc(62px + 14px)}
+#rd.desk #rib{top:56px}
 .ib{min-height:44px;min-width:44px;padding:0 10px;border-radius:10px;font-size:15px;font-weight:500;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center}
 .ib:hover{background:var(--pline)}
 .ib svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -524,7 +530,10 @@ function shelf(){
 function toLib(){ttsStop();unwake();if(book)progress();rd.hidden=true;$('#lib').hidden=false;book=null;ls.del('last');shelf();scrollTo(0,0)}
 
 /* ---- 설정 ---- */
+const FINE=matchMedia('(hover: hover) and (pointer: fine)');
+const isDesk=()=>FINE.matches;
 function apply(){
+  rd.classList.toggle('desk',isDesk());
   rd.dataset.t=S.theme==='auto'?'':S.theme;rd.dataset.mode=S.mode;rd.classList.toggle('ind',!!S.indent);
   rd.style.setProperty('--fs',S.fs+'px');rd.style.setProperty('--lh',S.lh.toFixed(1));rd.style.setProperty('--m',S.m+'px');rd.style.setProperty('--ff',FONTS[S.font]||FONTS.serif);
   $('#o-fs').textContent=S.fs;$('#o-lh').textContent=S.lh.toFixed(1);$('#o-m').textContent=S.m;$('#o-rate').textContent=S.rate.toFixed(1)+'×';
@@ -608,10 +617,13 @@ pg.addEventListener('click',e=>{
   if(g){g.dataset.go==='lib'?toLib():render(+g.dataset.go,0);return}
   if(Date.now()-swiped<450)return;
   const x=e.clientX/innerWidth;
-  if(S.mode==='page'&&!rd.classList.contains('bars')&&x<.3)return userPrev();
-  if(S.mode==='page'&&!rd.classList.contains('bars')&&x>.7)return userNext();
+  const hid=isDesk()||!rd.classList.contains('bars');
+  if(S.mode==='page'&&hid&&x<.3)return userPrev();
+  if(S.mode==='page'&&hid&&x>.7)return userNext();
+  if(isDesk())return;
   rd.classList.toggle('bars');
 });
+FINE.addEventListener&&FINE.addEventListener('change',apply);
 let st;flow.addEventListener('scroll',()=>{if(S.mode!=='scroll')return;clearTimeout(st);st=setTimeout(progress,150)});
 addEventListener('keydown',e=>{
   if(rd.hidden)return;

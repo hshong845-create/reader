@@ -1,5 +1,5 @@
 // 앱 화면과 글꼴을 폰에 보관해서, 인터넷이 없어도 열리게 합니다.
-const V = 'reader-v6';
+const V = 'reader-v7';
 const SHELL = ['./', './index.html', './ai-voice.js', './manifest.webmanifest', './apple-touch-icon.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
