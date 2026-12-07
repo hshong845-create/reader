@@ -51,6 +51,7 @@ body.drag .hero{box-shadow:inset 0 0 0 3px #fff}
 #rd[data-t=night]{--pbg:#0f0f10;--pink:#bebeb9;--pmute:#66666a;--pline:#252528;color-scheme:dark}
 #pg{position:absolute;top:calc(44px + var(--st));bottom:calc(42px + var(--sb));left:calc(var(--m) + var(--sl));right:calc(var(--m) + var(--sr));touch-action:manipulation}
 #flow{position:relative;font-family:var(--ff);font-size:var(--fs);line-height:var(--lh);text-align:justify;word-break:normal;line-break:strict;overflow-wrap:anywhere;column-fill:auto;overflow:hidden;height:100%}
+#rd:not(.desk) #flow{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 #rd[data-mode=scroll] #flow{overflow-y:auto;overscroll-behavior:contain;padding-bottom:30px}
 #flow p{margin:0}#rd.ind #flow p{text-indent:1em}
 #flow .bl{height:.75em}
@@ -389,11 +390,14 @@ function fillVoices(){
   box.innerHTML=v.length?v.slice(0,8).map(x=>`<button class="chip${cur&&x.name===cur.name?' on':''}" data-voice="${esc(x.name)}">${esc(x.name.replace(/\s*\(.*\)$/,''))}</button>`).join(''):'<span class="vnote">기기 기본 목소리</span>';
 }
 function preview(){if(tts||!('speechSynthesis' in window))return;try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance('이 목소리로 읽어 드릴게요.');u.lang='ko-KR';u.rate=S.rate;u.volume=S.vol;const v=koVoice();if(v)u.voice=v;speechSynthesis.speak(u)}catch(e){}}
-async function ttsStart(){
+// 다시 들을 때: 멈춘 문단이 지금 화면에 있으면 거기부터, 아니면 화면 첫 문단부터
+function onScreen(e){if(S.mode==='page')return pageOf(e)===page;return e.offsetTop+e.offsetHeight>flow.scrollTop&&e.offsetTop<flow.scrollTop+flow.clientHeight}
+function resumeLine(){const r=book&&ls.get('tl:'+book.id,null);if(r&&r.c===ci){const e=lineEl(r.l);if(e&&+e.dataset.l===r.l&&onScreen(e))return r.l}return firstLine()}
+async function ttsStart(from){
   const ai=S.engine==='ai';
   if(ai){if(!audioOn())return toast('이 기기에서는 AI 목소리를 쓸 수 없어요')}
   else if(!('speechSynthesis' in window)){toast('이 기기에서는 듣기를 쓸 수 없어요');return}
-  const tok=tts={ai};ttsQueue(firstLine());$('#btts').classList.add('on');$('#btts').setAttribute('aria-label','듣기 멈춤');wake();progress();
+  const tok=tts={ai};ttsQueue(from!=null?from:resumeLine());$('#btts').classList.add('on');$('#btts').setAttribute('aria-label','듣기 멈춤');wake();progress();
   if(ai){
     if(!window.AIVoice||!(await AIVoice.isDownloaded())){ttsStop();toast('AI 목소리 모델을 먼저 받아 주세요');openSheet('set');return}
     if(!AIVoice.loaded){toast('AI 목소리 준비 중… (처음엔 조금 걸려요)');try{await AIVoice.load()}catch(err){if(tts===tok){ttsStop();toast('AI 목소리를 불러오지 못했어요')}return}}
@@ -407,15 +411,16 @@ const sayable=t=>/[\p{L}\p{N}]/u.test(t);
 function ttsQueue(from){tts.q=[...els()].filter(e=>+e.dataset.l>=from);tts.i=0}
 function ttsNext(){
   if(!tts)return;let e=tts.q[tts.i];
-  if(!e){if(ci<chunks.length-1){render(ci+1,0,true);ttsQueue(-1);e=tts.q[0]}if(!e){ttsStop();toast('끝까지 읽었어요');return}}
+  if(!e){if(ci<chunks.length-1){render(ci+1,0,true);ttsQueue(-1);e=tts.q[0]}if(!e){ttsStop();if(book)ls.del('tl:'+book.id);toast('끝까지 읽었어요');return}}
   const say=sayText(e.textContent);
   if(!sayable(say)){tts.i++;return ttsNext()}
   flow.querySelectorAll('.spk').forEach(x=>x.classList.remove('spk'));e.classList.add('spk');
   if(S.mode==='page'){const p=pageOf(e);if(p!==page){const d=p>page?1:-1;page=p;show(d)}}
   else if(e.offsetTop<flow.scrollTop||e.offsetTop+e.offsetHeight>flow.scrollTop+flow.clientHeight)flow.scrollTo({top:e.offsetTop-40,behavior:RM.matches?'auto':'smooth'});
   progress();
+  tts.cur=e;
   if(tts.ai){
-    const tok=tts,text=say;tts.cur=e;
+    const tok=tts,text=say;
     if(!/[\p{L}\p{N}]/u.test(text)){tts.i++;return ttsNext()}
     const nx=tts.q[tts.i+1];
     aiPlay(text,nx&&sayText(nx.textContent)).then(()=>{if(tts===tok&&tts.cur===e){tts.i++;ttsNext()}}).catch(()=>{if(tts===tok){ttsStop();toast('AI 목소리를 재생하지 못했어요')}});
@@ -478,6 +483,7 @@ async function aiPreview(){
 }
 function ttsStop(){
   if(!tts)return;const was=tts;tts=null;try{speechSynthesis.cancel()}catch(e){}
+  if(book&&was.cur&&was.cur.isConnected)ls.set('tl:'+book.id,{c:ci,l:+was.cur.dataset.l});
   if(was.src)try{was.src.onended=null;was.src.stop()}catch(e){}
   aiCache.clear();if(was.done)was.done();
   flow.querySelectorAll('.spk').forEach(x=>x.classList.remove('spk'));
@@ -612,15 +618,22 @@ $('#bar-r').addEventListener('change',e=>{
 });
 $('#bar-r').addEventListener('input',e=>$('#pct').textContent=Math.round(e.target.value/10)+'%');
 let swiped=0,tx0=0,ty0=0;
-pg.addEventListener('touchstart',e=>{tx0=e.touches[0].clientX;ty0=e.touches[0].clientY},{passive:true});
+let lpT=0,lpAt=0;
+function readFrom(x,y){const p=document.elementFromPoint(x,y),e=p&&p.closest&&p.closest('#flow [data-l]');if(!e)return;lpAt=Date.now();try{getSelection().removeAllRanges()}catch(_){}
+  if(tts)ttsStop();ttsStart(+e.dataset.l);toast('이 문단부터 읽어요');}
+pg.addEventListener('touchstart',e=>{tx0=e.touches[0].clientX;ty0=e.touches[0].clientY;clearTimeout(lpT);if(e.touches.length===1){const x=tx0,y=ty0;lpT=setTimeout(()=>readFrom(x,y),550)}},{passive:true});
+pg.addEventListener('touchmove',e=>{const t=e.touches[0];if(Math.abs(t.clientX-tx0)>10||Math.abs(t.clientY-ty0)>10)clearTimeout(lpT)},{passive:true});
+pg.addEventListener('touchcancel',()=>clearTimeout(lpT),{passive:true});
+pg.addEventListener('dblclick',e=>{if(isDesk())readFrom(e.clientX,e.clientY)});
 pg.addEventListener('touchend',e=>{
+  clearTimeout(lpT);if(Date.now()-lpAt<700)return;
   if(S.mode!=='page')return;const dx=e.changedTouches[0].clientX-tx0,dy=e.changedTouches[0].clientY-ty0;
   if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.2){swiped=Date.now();dx<0?userNext():userPrev()}
 },{passive:true});
 pg.addEventListener('click',e=>{
   const g=e.target.closest('[data-go]');
   if(g){g.dataset.go==='lib'?toLib():render(+g.dataset.go,0);return}
-  if(Date.now()-swiped<450)return;
+  if(Date.now()-swiped<450||Date.now()-lpAt<700)return;
   const x=e.clientX/innerWidth;
   const hid=isDesk()||!rd.classList.contains('bars');
   if(S.mode==='page'&&hid&&x<.3)return userPrev();
