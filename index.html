@@ -401,26 +401,31 @@ async function ttsStart(){
   }
   ttsNext();
 }
+// 읽어줄 글: 한자는 빼고 읽음. "김철수(金哲洙)"처럼 괄호 안이 한자뿐이면 괄호째 뺌
+const sayText=t=>t.replace(/[(\[（【〔〈《]\s*[\p{Script=Han}\s·ㆍ,、.]+\s*[)\]）】〕〉》]/gu,'').replace(/\p{Script=Han}+/gu,'').replace(/[“"‘'「『]\s*[”"’'」』]/g,'').replace(/\s{2,}/g,' ').trim();
+const sayable=t=>/[\p{L}\p{N}]/u.test(t);
 function ttsQueue(from){tts.q=[...els()].filter(e=>+e.dataset.l>=from);tts.i=0}
 function ttsNext(){
   if(!tts)return;let e=tts.q[tts.i];
   if(!e){if(ci<chunks.length-1){render(ci+1,0,true);ttsQueue(-1);e=tts.q[0]}if(!e){ttsStop();toast('끝까지 읽었어요');return}}
+  const say=sayText(e.textContent);
+  if(!sayable(say)){tts.i++;return ttsNext()}
   flow.querySelectorAll('.spk').forEach(x=>x.classList.remove('spk'));e.classList.add('spk');
   if(S.mode==='page'){const p=pageOf(e);if(p!==page){const d=p>page?1:-1;page=p;show(d)}}
   else if(e.offsetTop<flow.scrollTop||e.offsetTop+e.offsetHeight>flow.scrollTop+flow.clientHeight)flow.scrollTo({top:e.offsetTop-40,behavior:RM.matches?'auto':'smooth'});
   progress();
   if(tts.ai){
-    const tok=tts,text=e.textContent;tts.cur=e;
+    const tok=tts,text=say;tts.cur=e;
     if(!/[\p{L}\p{N}]/u.test(text)){tts.i++;return ttsNext()}
     const nx=tts.q[tts.i+1];
-    aiPlay(text,nx&&nx.textContent).then(()=>{if(tts===tok&&tts.cur===e){tts.i++;ttsNext()}}).catch(()=>{if(tts===tok){ttsStop();toast('AI 목소리를 재생하지 못했어요')}});
+    aiPlay(text,nx&&sayText(nx.textContent)).then(()=>{if(tts===tok&&tts.cur===e){tts.i++;ttsNext()}}).catch(()=>{if(tts===tok){ttsStop();toast('AI 목소리를 재생하지 못했어요')}});
     return;
   }
-  const u=new SpeechSynthesisUtterance(e.textContent);u.lang='ko-KR';u.rate=S.rate;u.volume=S.vol;const v=koVoice();if(v)u.voice=v;
+  const u=new SpeechSynthesisUtterance(say);u.lang='ko-KR';u.rate=S.rate;u.volume=S.vol;const v=koVoice();if(v)u.voice=v;
   const t0=Date.now();
   const fail=()=>{tts.err=(tts.err||0)+1;if(tts.err>=2){ttsStop();toast('이 기기에서 음성을 재생하지 못했어요');return true}return false};
   const go=()=>{if(tts&&tts.u===u){tts.i++;ttsNext()}};
-  u.onend=()=>{if(!tts||tts.u!==u)return;if(Date.now()-t0<60&&e.textContent.length>8){if(fail())return}else tts.err=0;go()};
+  u.onend=()=>{if(!tts||tts.u!==u)return;if(Date.now()-t0<60&&say.length>8){if(fail())return}else tts.err=0;go()};
   u.onerror=ev=>{if(!tts||tts.u!==u||ev.error==='interrupted'||ev.error==='canceled')return;if(!fail())go()};
   tts.u=u;speechSynthesis.speak(u);
 }
